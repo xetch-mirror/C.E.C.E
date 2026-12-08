@@ -1,4 +1,4 @@
-/* Board rules: attacks, move generation, make move, FEN, move text. */
+/* Core rules: attacks, move generation, make move, FEN, move text. */
 #include "cece.h"
 #include <stdlib.h>
 #include <string.h>
@@ -8,14 +8,6 @@ static const int kn[8] = {33, 31, 18, 14, -33, -31, -18, -14};
 static const int kg[8] = {1, -1, 16, -16, 15, -15, 17, -17};   /* also queen */
 static const int bd[4] = {15, 17, -15, -17};
 static const int rd[4] = {1, -1, 16, -16};
-
-static int cmask[128];
-
-void board_init(void) {
-    for (int i = 0; i < 128; i++) cmask[i] = 15;
-    cmask[0] = 13; cmask[4] = 12; cmask[7] = 14;
-    cmask[112] = 7; cmask[116] = 3; cmask[119] = 11;
-}
 
 int attacked(const Pos *p, int sq, int by) {
     int t, i, d, pc, c = by << 3;
@@ -44,7 +36,7 @@ int attacked(const Pos *p, int sq, int by) {
     return 0;
 }
 
-#define ADD(f, t, pr) (mv[n++] = (f) | ((t) << 8) | ((pr) << 16))
+#define ADD(f, t, pr) (mv[n++] = MOVE(f, t, pr))
 
 /* Pseudo-legal moves. caps=1: captures and promotions only. */
 int gen(const Pos *p, int *mv, int caps) {
@@ -54,26 +46,8 @@ int gen(const Pos *p, int *mv, int caps) {
         pc = p->b[s];
         if (!pc || (pc >> 3) != us) continue;
         ty = pc & 7;
-        if (ty == PAWN) {
-            int d = us ? -16 : 16, pr = us ? 0 : 7, st = us ? 6 : 1;
-            t = s + d;
-            if (!(t & 0x88) && !p->b[t]) {
-                if ((t >> 4) == pr) { for (q = KNIGHT; q <= QUEEN; q++) ADD(s, t, q); }
-                else if (!caps) {
-                    ADD(s, t, 0);
-                    if ((s >> 4) == st && !p->b[t + d]) ADD(s, t + d, 0);
-                }
-            }
-            for (i = -1; i <= 1; i += 2) {
-                t = s + d + i;
-                if (t & 0x88) continue;
-                int v = p->b[t];
-                if ((v && (v >> 3) != us) || t == p->ep) {
-                    if ((t >> 4) == pr) { for (q = KNIGHT; q <= QUEEN; q++) ADD(s, t, q); }
-                    else ADD(s, t, 0);
-                }
-            }
-        } else if (ty == KNIGHT || ty == KING) {
+        if (ty == PAWN) n = gen_pawn(p, s, mv, n, caps);
+        else if (ty == KNIGHT || ty == KING) {
             const int *dl = ty == KNIGHT ? kn : kg;
             for (i = 0; i < 8; i++) {
                 t = s + dl[i];
@@ -83,17 +57,7 @@ int gen(const Pos *p, int *mv, int caps) {
                 if (caps && !q) continue;
                 ADD(s, t, 0);
             }
-            if (ty == KING && !caps && s == (us ? 116 : 4)) {
-                int base = us ? 112 : 0, opp = us ^ 1;
-                if ((p->castle & (us ? 4 : 1)) && !p->b[base + 5] && !p->b[base + 6] &&
-                    !attacked(p, base + 4, opp) && !attacked(p, base + 5, opp) &&
-                    !attacked(p, base + 6, opp))
-                    ADD(s, base + 6, 0);
-                if ((p->castle & (us ? 8 : 2)) && !p->b[base + 1] && !p->b[base + 2] &&
-                    !p->b[base + 3] && !attacked(p, base + 4, opp) &&
-                    !attacked(p, base + 3, opp) && !attacked(p, base + 2, opp))
-                    ADD(s, base + 2, 0);
-            }
+            if (ty == KING && !caps) n = gen_castle(p, mv, n);
         } else {
             const int *dl = ty == BISHOP ? bd : (ty == ROOK ? rd : kg);
             int nd = ty == QUEEN ? 8 : 4;
@@ -112,22 +76,12 @@ int gen(const Pos *p, int *mv, int caps) {
 /* Plays m on p. Returns 0 if it leaves our king in check (p is then junk). */
 int make(Pos *p, int m) {
     int f = m & 127, t = (m >> 8) & 127, pr = (m >> 16) & 7;
-    int pc = p->b[f], ty = pc & 7, us = p->side, cap = p->b[t];
-    p->half++;
-    if (ty == PAWN || cap) p->half = 0;
-    if (ty == PAWN && t == p->ep && !cap) p->b[t + (us ? 16 : -16)] = 0;
+    int pc = p->b[f], ty = pc & 7, us = p->side;
+    p->half = (ty == PAWN || p->b[t]) ? 0 : p->half + 1;
     p->b[t] = pc;
     p->b[f] = 0;
-    if (pr) p->b[t] = pr | (us << 3);
-    p->ep = (ty == PAWN && abs(t - f) == 32) ? (f + t) / 2 : -1;
-    if (ty == KING) {
-        p->king[us] = t;
-        if (abs(t - f) == 2) {
-            if (t > f) { p->b[t - 1] = p->b[t + 1]; p->b[t + 1] = 0; }
-            else       { p->b[t + 1] = p->b[t - 2]; p->b[t - 2] = 0; }
-        }
-    }
-    p->castle &= cmask[f] & cmask[t];
+    if (ty == KING) p->king[us] = t;
+    apply_special(p, f, t, pr);       /* en passant, promotion, castling */
     p->side ^= 1;
     return !attacked(p, p->king[us], p->side);
 }
