@@ -1,8 +1,6 @@
 /* Evaluation: material + piece-square tables. */
 #include "cece.h"
 
-static const int val[7] = {0, 100, 320, 330, 500, 900, 0};
-
 static const signed char PP[64] = {
      0,  0,  0,  0,  0,  0,  0,  0,  50, 50, 50, 50, 50, 50, 50, 50,
     10, 10, 20, 30, 30, 20, 10, 10,   5,  5, 10, 25, 25, 10,  5,  5,
@@ -42,13 +40,10 @@ static const signed char *const PST[7] = {0, PP, PN, PB, PR, PQ, 0};
 
 /* Score in centipawns from the side to move's point of view. */
 int eval(const Pos *p) {
-    int sc[2] = {0, 0}, npm = 0, s, pc, ty;
-    for (s = 0; s < 128; s++) {
-        if (s & 0x88) { s += 7; continue; }
-        ty = p->b[s] & 7;
-        if (ty > PAWN && ty < KING) npm += val[ty];
-    }
-    const signed char *kt = npm < 2600 ? PKE : PKM;
+    int sc[2] = {0, 0}, s, pc, ty;
+    Material m;
+    material_count(p, &m);
+    const signed char *kt = m.nonpawn[0] + m.nonpawn[1] < 2600 ? PKE : PKM;
     for (s = 0; s < 128; s++) {
         if (s & 0x88) { s += 7; continue; }
         pc = p->b[s];
@@ -56,7 +51,7 @@ int eval(const Pos *p) {
         ty = pc & 7;
         int col = pc >> 3;
         int idx = col ? (s >> 4) * 8 + (s & 7) : (7 - (s >> 4)) * 8 + (s & 7);
-        sc[col] += val[ty] + (ty == KING ? kt[idx] : PST[ty][idx]);
+        sc[col] += piece_val[ty] + (ty == KING ? kt[idx] : PST[ty][idx]);
     }
     return p->side ? sc[1] - sc[0] : sc[0] - sc[1];
 }
