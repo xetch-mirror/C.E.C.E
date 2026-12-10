@@ -1,6 +1,6 @@
 #ifndef CECE_BUILD_H
 #define CECE_BUILD_H
-#include "types.h"
+#include "include/types.h"
 #include "engine/board.h"
 #include "engine/extras.h"
 #include "engine/search.h"
