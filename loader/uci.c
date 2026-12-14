@@ -1,6 +1,7 @@
 /* UCI loader: the part a chess app talks to. */
 #include "cece.h"
 #include "book.h"
+#include "rep.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,6 +61,7 @@ static void cmd_position(Pos *p, char *s) {
     if (m) { *m = 0; m += 6; }
     from_start = 0;
     game[0] = 0;
+    rep_clear();
     if (!strncmp(s, "startpos", 8)) { set_fen(p, START); from_start = 1; }
     else if (!strncmp(s, "fen ", 4)) set_fen(p, s + 4);
     if (m) {
@@ -67,6 +69,7 @@ static void cmd_position(Pos *p, char *s) {
         for (char *t = strtok(m, " "); t; t = strtok(0, " ")) {
             int mv = parse_move(p, t);
             if (!mv) { from_start = 0; break; }
+            rep_push(p);          /* position before the move */
             make(p, mv);
             if (n < sizeof game)
                 n += snprintf(game + n, sizeof game - n, "%s%s", n ? " " : "", t);
@@ -93,6 +96,7 @@ void uci_loop(void) {
             set_fen(&pos, START);
             from_start = 1;
             game[0] = 0;
+            rep_clear();
         }
         else if (!strncmp(line, "position ", 9)) cmd_position(&pos, line + 9);
         else if (!strncmp(line, "go", 2)) cmd_go(&pos, line + 2);
