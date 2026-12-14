@@ -1,6 +1,6 @@
 #ifndef CECE_TT_H
 #define CECE_TT_H
-#include "../types.h"
+#include "include/types.h"
 enum { TT_EXACT, TT_LOWER, TT_UPPER };
 typedef struct {
     unsigned long long key;
