@@ -1,5 +1,6 @@
 /* Search: iterative deepening, alpha-beta, quiescence, MultiPV. */
 #include "cece.h"
+#include "rep.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -63,27 +64,31 @@ static int search(const Pos *p, int d, int al, int be, int ply) {
     if (stop) return 0;
     if ((++nodes & 2047) == 0) check_time();
     if (ply >= MAXPLY - 1) return eval(p);
+    if (p->half < 100 && rep_is_repeat(p)) return rep_draw_score(ply);
     int inchk = attacked(p, p->king[p->side], p->side ^ 1);
     if (inchk) d++;
     if (d <= 0) return qsearch(p, al, be, ply);
-    if (p->half >= 100) return 0;
+    if (p->half >= 100) return rep_draw_score(ply);
     int mv[256], sc[256], n = gen(p, mv, 0), legal = 0;
     order(p, mv, sc, n);
+    rep_push(p);
     for (int i = 0; i < n; i++) {
         pick(mv, sc, n, i);
         Pos c = *p;
         if (!make(&c, mv[i])) continue;
         legal++;
         int s = -search(&c, d - 1, -be, -al, ply + 1);
-        if (stop) return 0;
+        if (stop) break;
         if (s > al) {
             al = s;
             pvt[ply][ply] = mv[i];
             for (int j = ply + 1; j < pvl[ply + 1]; j++) pvt[ply][j] = pvt[ply + 1][j];
             pvl[ply] = pvl[ply + 1] > ply + 1 ? pvl[ply + 1] : ply + 1;
-            if (al >= be) return al;
+            if (al >= be) break;
         }
     }
+    rep_pop();
+    if (stop) return 0;
     if (!legal) return inchk ? -MATE + ply : 0;
     return al;
 }
@@ -132,6 +137,7 @@ void search_root(const Pos *p, const Limits *lim) {
     int np0 = mpv < nr ? mpv : nr;
     L[0].m = rm[0]; L[0].s = 0; L[0].len = 1; L[0].pv[0] = rm[0];
 
+    rep_push(p);                    /* root joins the history */
     for (int d = 1; d <= maxd && !stop; d++) {
         int used[256] = {0}, ok = 1, np = np0;
         for (int k = 0; k < np && ok; k++) {
@@ -173,6 +179,7 @@ void search_root(const Pos *p, const Limits *lim) {
         memcpy(rm, nrm, sizeof(int) * (size_t)nr);
         if (timed && now_ms() - start > soft / 2) break;
     }
+    rep_pop();
     if (lim->infinite) uci_wait_stop();     /* UCI: must wait for "stop" */
     char b[8], b2[8];
     m2s(L[0].m, b);
