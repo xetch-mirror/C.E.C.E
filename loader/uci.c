@@ -1,10 +1,14 @@
 /* UCI loader: the part a chess app talks to. */
 #include "cece.h"
+#include "book.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int multipv = 1, stop_seen;
+static char game[16384];      /* moves played from startpos */
+static int from_start = 1;    /* 0 after a FEN or a bad move */
 
 static void handle_cmd(const char *l) {
     if (!strncmp(l, "stop", 4)) stop_seen = 1;
@@ -41,26 +45,40 @@ static void cmd_go(const Pos *p, char *a) {
         else if (!strcmp(t, "nodes")) lim.nodes = num();
         else if (!strcmp(t, "infinite")) lim.infinite = 1;
     }
+    /* book move, except when analysing */
+    char bm[6];
+    if (from_start && !lim.infinite && multipv == 1 && book_probe(game, bm)) {
+        printf("bestmove %s\n", bm);
+        fflush(stdout);
+        return;
+    }
     search_root(p, &lim);
 }
 
 static void cmd_position(Pos *p, char *s) {
     char *m = strstr(s, " moves");
     if (m) { *m = 0; m += 6; }
-    if (!strncmp(s, "startpos", 8)) set_fen(p, START);
+    from_start = 0;
+    game[0] = 0;
+    if (!strncmp(s, "startpos", 8)) { set_fen(p, START); from_start = 1; }
     else if (!strncmp(s, "fen ", 4)) set_fen(p, s + 4);
-    if (m)
+    if (m) {
+        size_t n = 0;
         for (char *t = strtok(m, " "); t; t = strtok(0, " ")) {
             int mv = parse_move(p, t);
-            if (!mv) break;
+            if (!mv) { from_start = 0; break; }
             make(p, mv);
+            if (n < sizeof game)
+                n += snprintf(game + n, sizeof game - n, "%s%s", n ? " " : "", t);
         }
+    }
 }
 
 void uci_loop(void) {
     static char line[16384];
     Pos pos;
     setvbuf(stdout, NULL, _IOLBF, 4096);
+    srand((unsigned)time(NULL));
     set_fen(&pos, START);
 
     while (fgets(line, sizeof line, stdin)) {
@@ -71,7 +89,11 @@ void uci_loop(void) {
             puts("option name MultiPV type spin default 1 min 1 max 16");
             puts("uciok");
         } else if (!strcmp(line, "isready")) puts("readyok");
-        else if (!strcmp(line, "ucinewgame")) set_fen(&pos, START);
+        else if (!strcmp(line, "ucinewgame")) {
+            set_fen(&pos, START);
+            from_start = 1;
+            game[0] = 0;
+        }
         else if (!strncmp(line, "position ", 9)) cmd_position(&pos, line + 9);
         else if (!strncmp(line, "go", 2)) cmd_go(&pos, line + 2);
         else if (!strncmp(line, "setoption", 9)) {
